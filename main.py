@@ -128,6 +128,8 @@ app.register_blueprint(presence_api)  # Register the generic presence event API
 
 app.register_blueprint(fopl_connection_api)
 
+from api.fopl_preferences_api import fopl_preferences_api
+app.register_blueprint(fopl_preferences_api)
 app.register_blueprint(fopl_auth_api)   # FOPL login/register
 
 app.register_blueprint(fopl_admin_api)  # FOPL admin dashboard
