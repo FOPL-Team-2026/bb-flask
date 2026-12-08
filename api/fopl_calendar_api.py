@@ -1,16 +1,20 @@
 """FOPL Calendar API — Single responsibility: calendar event CRUD endpoints."""
+from datetime import datetime
 from functools import wraps
+from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify, g
 from flask_restful import Api, Resource
 
 from __init__ import db
 from api.fopl_auth_api import fopl_token_required
+from api.fopl_event_filter import select_upcoming_events
 from model.fopl_event import FoplEvent
 
 fopl_calendar_api = Blueprint('fopl_calendar_api', __name__, url_prefix='/api/fopl/events')
 api = Api(fopl_calendar_api)
 
 ADMIN_EMAIL = 'admin@powayfriends.org'
+POWAY_TIMEZONE = ZoneInfo('America/Los_Angeles')
 
 
 def _admin_required(func):
@@ -48,6 +52,38 @@ class _Events(Resource):
         return jsonify(event.read())
 
 
+# The upcoming endpoint was generated with OpenAI Codex assistance.
+class _UpcomingEvents(Resource):
+    def get(self):
+        """Public — return upcoming events whose titles match the search."""
+        parameters = ('limit', 'query', 'next_seven_days')
+        if any(len(request.args.getlist(key)) > 1 for key in parameters):
+            return {'message': 'Specify limit, query, and next_seven_days at most once each.'}, 400
+
+        raw_limit = request.args.get('limit', '5')
+        if not (raw_limit.isascii() and raw_limit.isdecimal() and len(raw_limit) <= 2):
+            return {'message': 'Limit must be a whole number from 1 to 20.'}, 400
+
+        limit = int(raw_limit)
+        if not 1 <= limit <= 20:
+            return {'message': 'Limit must be a whole number from 1 to 20.'}, 400
+
+        query = request.args.get('query', '')
+        if len(query) > 100:
+            return {'message': 'Search must be 100 characters or fewer.'}, 400
+
+        next_seven_days = request.args.get('next_seven_days', 'false').casefold()
+        if next_seven_days not in ('true', 'false'):
+            return {'message': 'next_seven_days must be true or false.'}, 400
+
+        today = datetime.now(POWAY_TIMEZONE).date().isoformat()
+        rows = FoplEvent.query.order_by(FoplEvent._date, FoplEvent.id).all()
+        events = [event.read() for event in rows]
+        return jsonify(select_upcoming_events(
+            events, limit, query, today, next_seven_days=next_seven_days == 'true'
+        ))
+
+
 class _Event(Resource):
     @_admin_required
     def put(self, event_id):
@@ -69,4 +105,5 @@ class _Event(Resource):
 
 
 api.add_resource(_Events, '')
+api.add_resource(_UpcomingEvents, '/upcoming')
 api.add_resource(_Event,  '/<int:event_id>')
