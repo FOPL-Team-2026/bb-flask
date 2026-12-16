@@ -6,6 +6,7 @@ from flask_restful import Api, Resource
 from __init__ import db
 from api.fopl_auth_api import fopl_token_required
 from model.fopl_event import FoplEvent
+from api.fopl_event_details import validate_event_details
 
 fopl_calendar_api = Blueprint('fopl_calendar_api', __name__, url_prefix='/api/fopl/events')
 api = Api(fopl_calendar_api)
@@ -32,7 +33,11 @@ class _Events(Resource):
     @_admin_required
     def post(self):
         """Admin — create a new event."""
-        body = request.get_json() or {}
+        body = request.get_json(silent=True)
+        try:
+            details = validate_event_details(body)
+        except ValueError as error:
+            return {"message": str(error)}, 400
         title = (body.get('title') or '').strip()
         date  = (body.get('date')  or '').strip()
         if not title:
@@ -44,6 +49,7 @@ class _Events(Resource):
             date=date,
             description=body.get('description', ''),
             color=body.get('color', '#023b0f'),
+            **details,
         ).create()
         return jsonify(event.read())
 
@@ -55,7 +61,12 @@ class _Event(Resource):
         event = FoplEvent.query.get(event_id)
         if not event:
             return {'message': 'Event not found'}, 404
-        event.update(request.get_json() or {})
+        body = request.get_json(silent=True)
+        try:
+            details = validate_event_details(body, event.read())
+        except ValueError as error:
+            return {"message": str(error)}, 400
+        event.update({**body, **details})
         return jsonify(event.read())
 
     @_admin_required
